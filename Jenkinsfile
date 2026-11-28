@@ -1,38 +1,49 @@
+
 pipeline {
     agent any
 
     options {
-        skipDefaultCheckout(true)
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(
+            numToKeepStr: '10',
+            artifactNumToKeepStr: '5'
+        ))
+    }
+
+    environment {
+        APP_DIR = 'app/task-api'
     }
 
     stages {
 
-        // 1. Checkout source code from GitHub
         stage('Checkout') {
             steps {
                 checkout scm
             }
         }
 
-        // 2. Build application and execute unit tests
         stage('Build and Unit Tests') {
             steps {
-                dir('app/task-api') {
-                    sh 'chmod +x gradlew'
-                    sh './gradlew clean build'
+                dir("${APP_DIR}") {
+                    sh '''
+                        chmod +x gradlew
+                        ./gradlew clean test build --no-daemon
+                    '''
                 }
             }
         }
 
-        // 3. Publish JUnit test results
         stage('Publish Test Results') {
             steps {
-                junit 'app/task-api/build/test-results/test/*.xml'
+                junit(
+                    testResults: "${APP_DIR}/build/test-results/test/*.xml",
+                    allowEmptyResults: false
+                )
             }
         }
 
-        // 4. OWASP Dependency-Check and NVD API diagnostics
-        stage('OWASP Dependency Check') {
+        stage('OWASP Dependency Check - NVD Connectivity') {
             steps {
                 withCredentials([
                     string(
@@ -40,62 +51,81 @@ pipeline {
                         variable: 'NVD_API_KEY'
                     )
                 ]) {
-                    dir('app/task-api') {
+                    sh '''
+                        set +x
 
-                        // Test NVD API pagination
+                        echo "Checking NVD API first page..."
+
+                        curl --silent --show-error \
+                          --output /dev/null \
+                          --write-out 'First page: HTTP %{http_code}, downloaded %{size_download} bytes, time %{time_total}s\\n' \
+                          --header "apiKey: $NVD_API_KEY" \
+                          'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000'
+
+                        echo "Checking NVD API second page..."
+
+                        curl --silent --show-error \
+                          --output /dev/null \
+                          --write-out 'Second page: HTTP %{http_code}, downloaded %{size_download} bytes, time %{time_total}s\\n' \
+                          --header "apiKey: $NVD_API_KEY" \
+                          'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000&startIndex=2000'
+                    '''
+                }
+            }
+        }
+
+        stage('OWASP Dependency Check - Security Scan') {
+            steps {
+                withCredentials([
+                    string(
+                        credentialsId: 'nvd-api-key',
+                        variable: 'NVD_API_KEY'
+                    )
+                ]) {
+                    dir("${APP_DIR}") {
                         sh '''
-                            echo "Testing NVD first page (2000 records)..."
+                            set +x
 
-                            curl --silent --show-error \
-                              --output /dev/null \
-                              --write-out 'First page: HTTP %{http_code}, downloaded %{size_download} bytes, time %{time_total}s\\n' \
-                              --header "apiKey: $NVD_API_KEY" \
-                              'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000'
-
-                            echo "Testing NVD second page (2000 records)..."
-
-                            curl --silent --show-error \
-                              --output /dev/null \
-                              --write-out 'Second page: HTTP %{http_code}, downloaded %{size_download} bytes, time %{time_total}s\\n' \
-                              --header "apiKey: $NVD_API_KEY" \
-                              'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000&startIndex=2000'
+                            ./gradlew dependencyCheckAnalyze \
+                                --no-daemon \
+                                --debug
                         '''
-
-                        // Execute OWASP Dependency-Check
-                        sh './gradlew dependencyCheckAnalyze --no-daemon --info'
                     }
                 }
             }
         }
 
-        // 5. Archive application JAR
         stage('Archive Build Artifacts') {
             steps {
                 archiveArtifacts(
-                    artifacts: 'app/task-api/build/libs/*.jar',
-                    fingerprint: true
+                    artifacts: "${APP_DIR}/build/libs/*.jar",
+                    allowEmptyArchive: false
                 )
             }
         }
     }
 
     post {
-
-        // Archive Dependency-Check reports even if the pipeline fails
         always {
             archiveArtifacts(
-                artifacts: 'app/task-api/build/reports/dependency-check/*',
-                allowEmptyArchive: true,
-                fingerprint: true
+                artifacts: "${APP_DIR}/build/reports/dependency-check/**",
+                allowEmptyArchive: true
             )
+
+            echo 'CI pipeline execution completed.'
         }
 
         success {
-            echo 'CI/CD security pipeline completed successfully!'
+            echo 'SUCCESS: Build, tests, and security scan completed.'
         }
 
         failure {
-            echo 'Pipeline failed. Check Jenkins console output and security reports.'
+            echo 'FAILURE: Check the failed stage and console output.'
+        }
+
+        unstable {
+            echo 'UNSTABLE: Review test results and security reports.'
         }
     }
 }
+
