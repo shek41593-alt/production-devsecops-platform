@@ -1,4 +1,3 @@
-
 pipeline {
     agent any
 
@@ -56,19 +55,32 @@ pipeline {
 
                         echo "Checking NVD API first page..."
 
-                        curl --silent --show-error \
-                          --output /dev/null \
-                          --write-out 'First page: HTTP %{http_code}, downloaded %{size_download} bytes, time %{time_total}s\\n' \
-                          --header "apiKey: $NVD_API_KEY" \
-                          'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000'
+                        curl --silent --show-error --fail \
+                            --max-time 60 \
+                            --output /dev/null \
+                            --write-out 'First page: HTTP %{http_code}, downloaded %{size_download} bytes, time %{time_total}s\\n' \
+                            --header "apiKey: $NVD_API_KEY" \
+                            'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000'
 
                         echo "Checking NVD API second page..."
 
-                        curl --silent --show-error \
-                          --output /dev/null \
-                          --write-out 'Second page: HTTP %{http_code}, downloaded %{size_download} bytes, time %{time_total}s\\n' \
-                          --header "apiKey: $NVD_API_KEY" \
-                          'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000&startIndex=2000'
+                        curl --silent --show-error --fail \
+                            --max-time 60 \
+                            --output /dev/null \
+                            --write-out 'Second page: HTTP %{http_code}, downloaded %{size_download} bytes, time %{time_total}s\\n' \
+                            --header "apiKey: $NVD_API_KEY" \
+                            'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000&startIndex=2000'
+
+                        echo "Checking NVD API third page..."
+
+                        curl --silent --show-error --fail \
+                            --max-time 60 \
+                            --output /dev/null \
+                            --write-out 'Third page: HTTP %{http_code}, downloaded %{size_download} bytes, time %{time_total}s\\n' \
+                            --header "apiKey: $NVD_API_KEY" \
+                            'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000&startIndex=4000'
+
+                        echo "All authenticated NVD connectivity tests completed."
                     '''
                 }
             }
