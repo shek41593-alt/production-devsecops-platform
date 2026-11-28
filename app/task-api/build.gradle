@@ -1,6 +1,7 @@
 
 plugins {
     id 'java'
+    id 'jacoco'
     id 'org.springframework.boot' version '4.2.0'
     id 'io.spring.dependency-management' version '1.1.7'
     id 'org.owasp.dependencycheck' version '13.0.0'
@@ -52,3 +53,20 @@ dependencyCheck {
     failBuildOnCVSS = 7.0
 }
 
+jacoco {
+    toolVersion = "0.8.14"
+}
+
+tasks.test {
+    finalizedBy tasks.jacocoTestReport
+}
+
+tasks.jacocoTestReport {
+    dependsOn tasks.test
+
+    reports {
+        xml.required = true
+        html.required = true
+        csv.required = false
+    }
+}

@@ -121,6 +121,7 @@ pipeline {
                                     -Dsonar.tests=src/test/java \
                                     -Dsonar.java.binaries=build/classes/java/main \
                                     -Dsonar.java.test.binaries=build/classes/java/test \
+                                    -Dsonar.coverage.jacoco.xmlReportPaths=build/reports/jacoco/test/jacocoTestReport.xml \
                                     -Dsonar.junit.reportPaths=build/test-results/test \
                                     -Dsonar.java.source=21 \
                                     -Dsonar.sourceEncoding=UTF-8
