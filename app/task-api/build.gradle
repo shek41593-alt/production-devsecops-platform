@@ -45,6 +45,7 @@ dependencyCheck {
         delay = 10000
         maxRetryCount = 10
         resultsPerPage = 2000
+        validForHours = 24
     }
 
     formats = ['HTML', 'JSON']
