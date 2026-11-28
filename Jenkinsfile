@@ -99,9 +99,33 @@ pipeline {
                             set +x
 
                             ./gradlew dependencyCheckAnalyze \
-                                --no-daemon \
-                                --debug
+                                --no-daemon
                         '''
+                    }
+                }
+            }
+        }
+
+        stage('SonarQube Code Analysis') {
+            steps {
+                script {
+                    def scannerHome = tool 'SonarScanner'
+
+                    withSonarQubeEnv('SonarQube') {
+                        dir("${APP_DIR}") {
+                            sh """
+                                ${scannerHome}/bin/sonar-scanner \
+                                    -Dsonar.projectKey=devsecops-task-api \
+                                    -Dsonar.projectName='DevSecOps Task API' \
+                                    -Dsonar.sources=src/main/java \
+                                    -Dsonar.tests=src/test/java \
+                                    -Dsonar.java.binaries=build/classes/java/main \
+                                    -Dsonar.java.test.binaries=build/classes/java/test \
+                                    -Dsonar.junit.reportPaths=build/test-results/test \
+                                    -Dsonar.java.source=21 \
+                                    -Dsonar.sourceEncoding=UTF-8
+                            """
+                        }
                     }
                 }
             }
