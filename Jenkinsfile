@@ -51,7 +51,7 @@ pipeline {
                         '''
 
                         // Run the vulnerability scan without reusing a Gradle daemon
-                        sh './gradlew dependencyCheckAnalyze --no-daemon'
+                        sh './gradlew dependencyCheckAnalyze --no-daemon --info'
                     }
                 }
             }
