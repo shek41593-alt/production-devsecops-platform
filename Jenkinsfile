@@ -24,14 +24,14 @@ pipeline {
             }
         }
 
-        // 3. Publish JUnit test results in Jenkins
+        // 3. Publish JUnit test results
         stage('Publish Test Results') {
             steps {
                 junit 'app/task-api/build/test-results/test/*.xml'
             }
         }
 
-        // 4. OWASP Dependency-Check with NVD API diagnostic
+        // 4. OWASP Dependency-Check and NVD API diagnostics
         stage('OWASP Dependency Check') {
             steps {
                 withCredentials([
@@ -41,23 +41,34 @@ pipeline {
                     )
                 ]) {
                     dir('app/task-api') {
-                        // Check whether Jenkins can access the NVD API
+
+                        // Test NVD API pagination
                         sh '''
+                            echo "Testing NVD first page (2000 records)..."
+
                             curl --silent --show-error \
                               --output /dev/null \
-                              --write-out 'NVD HTTP status: %{http_code}\\n' \
+                              --write-out 'First page: HTTP %{http_code}, downloaded %{size_download} bytes, time %{time_total}s\\n' \
                               --header "apiKey: $NVD_API_KEY" \
-                              'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=1'
+                              'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000'
+
+                            echo "Testing NVD second page (2000 records)..."
+
+                            curl --silent --show-error \
+                              --output /dev/null \
+                              --write-out 'Second page: HTTP %{http_code}, downloaded %{size_download} bytes, time %{time_total}s\\n' \
+                              --header "apiKey: $NVD_API_KEY" \
+                              'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000&startIndex=2000'
                         '''
 
-                        // Run the vulnerability scan without reusing a Gradle daemon
+                        // Execute OWASP Dependency-Check
                         sh './gradlew dependencyCheckAnalyze --no-daemon --info'
                     }
                 }
             }
         }
 
-        // 5. Archive generated application JAR
+        // 5. Archive application JAR
         stage('Archive Build Artifacts') {
             steps {
                 archiveArtifacts(
@@ -84,7 +95,7 @@ pipeline {
         }
 
         failure {
-            echo 'Pipeline failed. Check the Jenkins console output and security report.'
+            echo 'Pipeline failed. Check Jenkins console output and security reports.'
         }
     }
 }
