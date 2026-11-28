@@ -1,0 +1,17 @@
+.gradle/
+**/build/
+*.class
+*.jar
+*.war
+.idea/
+.vscode/
+*.iml
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+*.log
+.DS_Store
+Thumbs.db
