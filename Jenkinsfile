@@ -53,62 +53,7 @@ pipeline {
         }
 
         // ==========================================
-        // 4. NVD API CONNECTIVITY CHECK
-        // ==========================================
-        stage('OWASP Dependency Check - NVD Connectivity') {
-            steps {
-                withCredentials([
-                    string(
-                        credentialsId: 'nvd-api-key',
-                        variable: 'NVD_API_KEY'
-                    )
-                ]) {
-                    sh '''
-                        set +x
-
-                        if [ -z "$NVD_API_KEY" ]; then
-                            echo "ERROR: NVD API key is empty."
-                            echo "Check Jenkins credential ID: nvd-api-key"
-                            exit 1
-                        fi
-
-                        echo "NVD API credential successfully injected."
-
-                        echo "Checking NVD API first page..."
-
-                        curl --silent --show-error --fail \
-                            --max-time 60 \
-                            --output /dev/null \
-                            --write-out 'First page: HTTP %{http_code}, time %{time_total}s\\n' \
-                            --header "apiKey: $NVD_API_KEY" \
-                            'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000'
-
-                        echo "Checking NVD API second page..."
-
-                        curl --silent --show-error --fail \
-                            --max-time 60 \
-                            --output /dev/null \
-                            --write-out 'Second page: HTTP %{http_code}, time %{time_total}s\\n' \
-                            --header "apiKey: $NVD_API_KEY" \
-                            'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000&startIndex=2000'
-
-                        echo "Checking NVD API third page..."
-
-                        curl --silent --show-error --fail \
-                            --max-time 60 \
-                            --output /dev/null \
-                            --write-out 'Third page: HTTP %{http_code}, time %{time_total}s\\n' \
-                            --header "apiKey: $NVD_API_KEY" \
-                            'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000&startIndex=4000'
-
-                        echo "NVD connectivity checks completed successfully."
-                    '''
-                }
-            }
-        }
-
-        // ==========================================
-        // 5. OWASP DEPENDENCY-CHECK SECURITY SCAN
+        // 4. OWASP DEPENDENCY-CHECK SECURITY SCAN
         // ==========================================
         stage('OWASP Dependency Check - Security Scan') {
             steps {
@@ -130,12 +75,44 @@ pipeline {
                             echo "Starting OWASP Dependency-Check..."
 
                             ./gradlew dependencyCheckAnalyze \
-    --no-daemon \
-    --info \
-    --stacktrace
+                                --no-daemon \
+                                --info \
+                                --stacktrace
                         '''
                     }
                 }
+            }
+        }
+
+        // ==========================================
+        // 5. START SONARQUBE
+        // ==========================================
+        stage('Start SonarQube') {
+            steps {
+                sh '''
+                    echo "Starting SonarQube if it is stopped..."
+
+                    if [ "$(docker inspect -f '{{.State.Running}}' sonarqube)" != "true" ]; then
+                        docker start sonarqube
+                    fi
+
+                    echo "Waiting for SonarQube to become ready..."
+
+                    for i in $(seq 1 60); do
+                        if curl -fsS http://localhost:9000/api/system/status \
+                            | grep -q '"status":"UP"'; then
+
+                            echo "SonarQube is ready."
+                            exit 0
+                        fi
+
+                        echo "SonarQube is still starting. Attempt $i/60"
+                        sleep 10
+                    done
+
+                    echo "ERROR: SonarQube did not become ready within 10 minutes."
+                    exit 1
+                '''
             }
         }
 
@@ -164,6 +141,15 @@ pipeline {
                             """
                         }
                     }
+                }
+            }
+
+            post {
+                always {
+                    sh '''
+                        echo "Stopping SonarQube to conserve system resources..."
+                        docker stop sonarqube || true
+                    '''
                 }
             }
         }
@@ -255,10 +241,15 @@ pipeline {
                 artifacts: "${APP_DIR}/build/reports/jacoco/test/**",
                 allowEmptyArchive: true
             )
+
+            // Ensure SonarQube is stopped after pipeline execution
+            sh '''
+                docker stop sonarqube || true
+            '''
         }
 
         success {
-            echo 'SUCCESS: Build, tests, dependency analysis, SonarQube, Docker build and Trivy scan completed.'
+            echo 'SUCCESS: Build, tests, Dependency-Check, SonarQube, Docker build and Trivy scan completed.'
         }
 
         failure {
@@ -270,4 +261,3 @@ pipeline {
         }
     }
 }
-
