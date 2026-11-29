@@ -132,14 +132,57 @@ pipeline {
             }
         }
 
-        stage('Archive Build Artifacts') {
+        stage('Docker Image Build') {
             steps {
-                archiveArtifacts(
-                    artifacts: "${APP_DIR}/build/libs/*.jar",
-                    allowEmptyArchive: false
-                )
+                sh '''
+                    docker build \
+                        -t abhishekdockerdevops/task-api:${BUILD_NUMBER} \
+                        -t abhishekdockerdevops/task-api:latest \
+                        app/task-api
+                '''
             }
         }
+
+        stage('Trivy Container Security Scan') {
+            steps {
+                dir("${APP_DIR}") {
+                    sh '''
+                        echo "Scanning Docker image for HIGH and CRITICAL vulnerabilities..."
+
+                        trivy image \
+                            --timeout 20m \
+                            --scanners vuln \
+                            --severity HIGH,CRITICAL \
+                            --exit-code 1 \
+                            abhishekdockerdevops/task-api:${BUILD_NUMBER}
+
+                        echo "Generating Trivy JSON report..."
+
+                        trivy image \
+                            --timeout 20m \
+                            --scanners vuln \
+                            --format json \
+                            --output trivy-report.json \
+                            abhishekdockerdevops/task-api:${BUILD_NUMBER}
+                    '''
+                }
+            }
+        }  
+        stage('Archive Build Artifacts') {
+    steps {
+        // Archive application JAR files
+        archiveArtifacts(
+            artifacts: "${APP_DIR}/build/libs/*.jar",
+            allowEmptyArchive: false
+        )
+
+        // Archive Trivy security scan report
+        archiveArtifacts(
+            artifacts: "${APP_DIR}/trivy-report.json",
+            allowEmptyArchive: false
+        )
+    }
+}
     }
 
     post {
