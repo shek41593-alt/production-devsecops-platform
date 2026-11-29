@@ -12,16 +12,23 @@ pipeline {
 
     environment {
         APP_DIR = 'app/task-api'
+        DOCKER_IMAGE = 'abhishekdockerdevops/task-api'
     }
 
     stages {
 
+        // ==========================================
+        // 1. CHECKOUT SOURCE CODE
+        // ==========================================
         stage('Checkout') {
             steps {
                 checkout scm
             }
         }
 
+        // ==========================================
+        // 2. BUILD AND UNIT TESTS
+        // ==========================================
         stage('Build and Unit Tests') {
             steps {
                 dir("${APP_DIR}") {
@@ -33,6 +40,9 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // 3. PUBLISH JUNIT TEST RESULTS
+        // ==========================================
         stage('Publish Test Results') {
             steps {
                 junit(
@@ -42,6 +52,9 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // 4. NVD API CONNECTIVITY CHECK
+        // ==========================================
         stage('OWASP Dependency Check - NVD Connectivity') {
             steps {
                 withCredentials([
@@ -53,12 +66,20 @@ pipeline {
                     sh '''
                         set +x
 
+                        if [ -z "$NVD_API_KEY" ]; then
+                            echo "ERROR: NVD API key is empty."
+                            echo "Check Jenkins credential ID: nvd-api-key"
+                            exit 1
+                        fi
+
+                        echo "NVD API credential successfully injected."
+
                         echo "Checking NVD API first page..."
 
                         curl --silent --show-error --fail \
                             --max-time 60 \
                             --output /dev/null \
-                            --write-out 'First page: HTTP %{http_code}, downloaded %{size_download} bytes, time %{time_total}s\\n' \
+                            --write-out 'First page: HTTP %{http_code}, time %{time_total}s\\n' \
                             --header "apiKey: $NVD_API_KEY" \
                             'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000'
 
@@ -67,7 +88,7 @@ pipeline {
                         curl --silent --show-error --fail \
                             --max-time 60 \
                             --output /dev/null \
-                            --write-out 'Second page: HTTP %{http_code}, downloaded %{size_download} bytes, time %{time_total}s\\n' \
+                            --write-out 'Second page: HTTP %{http_code}, time %{time_total}s\\n' \
                             --header "apiKey: $NVD_API_KEY" \
                             'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000&startIndex=2000'
 
@@ -76,16 +97,19 @@ pipeline {
                         curl --silent --show-error --fail \
                             --max-time 60 \
                             --output /dev/null \
-                            --write-out 'Third page: HTTP %{http_code}, downloaded %{size_download} bytes, time %{time_total}s\\n' \
+                            --write-out 'Third page: HTTP %{http_code}, time %{time_total}s\\n' \
                             --header "apiKey: $NVD_API_KEY" \
                             'https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=2000&startIndex=4000'
 
-                        echo "All authenticated NVD connectivity tests completed."
+                        echo "NVD connectivity checks completed successfully."
                     '''
                 }
             }
         }
 
+        // ==========================================
+        // 5. OWASP DEPENDENCY-CHECK SECURITY SCAN
+        // ==========================================
         stage('OWASP Dependency Check - Security Scan') {
             steps {
                 withCredentials([
@@ -98,6 +122,13 @@ pipeline {
                         sh '''
                             set +x
 
+                            if [ -z "$NVD_API_KEY" ]; then
+                                echo "ERROR: NVD API key is not available."
+                                exit 1
+                            fi
+
+                            echo "Starting OWASP Dependency-Check..."
+
                             ./gradlew dependencyCheckAnalyze \
                                 --no-daemon
                         '''
@@ -106,6 +137,9 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // 6. SONARQUBE STATIC CODE ANALYSIS
+        // ==========================================
         stage('SonarQube Code Analysis') {
             steps {
                 script {
@@ -132,75 +166,101 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // 7. DOCKER IMAGE BUILD
+        // ==========================================
         stage('Docker Image Build') {
             steps {
                 sh '''
+                    echo "Building Docker image..."
+
                     docker build \
-                        -t abhishekdockerdevops/task-api:${BUILD_NUMBER} \
-                        -t abhishekdockerdevops/task-api:latest \
-                        app/task-api
+                        -t ${DOCKER_IMAGE}:${BUILD_NUMBER} \
+                        -t ${DOCKER_IMAGE}:latest \
+                        ${APP_DIR}
+
+                    echo "Docker image build completed."
                 '''
             }
         }
 
+        // ==========================================
+        // 8. TRIVY CONTAINER SECURITY SCAN
+        // ==========================================
         stage('Trivy Container Security Scan') {
             steps {
-                dir("${APP_DIR}") {
-                    sh '''
-                        echo "Scanning Docker image for HIGH and CRITICAL vulnerabilities..."
+                sh '''
+                    echo "Generating Trivy JSON security report..."
 
-                        trivy image \
-                            --timeout 20m \
-                            --scanners vuln \
-                            --severity HIGH,CRITICAL \
-                            --exit-code 1 \
-                            abhishekdockerdevops/task-api:${BUILD_NUMBER}
+                    trivy image \
+                        --timeout 20m \
+                        --scanners vuln \
+                        --format json \
+                        --output ${APP_DIR}/trivy-report.json \
+                        ${DOCKER_IMAGE}:${BUILD_NUMBER}
 
-                        echo "Generating Trivy JSON report..."
+                    echo "Trivy report generated."
 
-                        trivy image \
-                            --timeout 20m \
-                            --scanners vuln \
-                            --format json \
-                            --output trivy-report.json \
-                            abhishekdockerdevops/task-api:${BUILD_NUMBER}
-                    '''
-                }
+                    echo "Checking for HIGH and CRITICAL vulnerabilities..."
+
+                    trivy image \
+                        --timeout 20m \
+                        --scanners vuln \
+                        --severity HIGH,CRITICAL \
+                        --exit-code 1 \
+                        ${DOCKER_IMAGE}:${BUILD_NUMBER}
+
+                    echo "Trivy security gate passed."
+                '''
             }
-        }  
+        }
+
+        // ==========================================
+        // 9. ARCHIVE APPLICATION ARTIFACTS
+        // ==========================================
         stage('Archive Build Artifacts') {
-    steps {
-        // Archive application JAR files
-        archiveArtifacts(
-            artifacts: "${APP_DIR}/build/libs/*.jar",
-            allowEmptyArchive: false
-        )
-
-        // Archive Trivy security scan report
-        archiveArtifacts(
-            artifacts: "${APP_DIR}/trivy-report.json",
-            allowEmptyArchive: false
-        )
-    }
-}
+            steps {
+                archiveArtifacts(
+                    artifacts: "${APP_DIR}/build/libs/*.jar",
+                    allowEmptyArchive: false
+                )
+            }
+        }
     }
 
+    // ==========================================
+    // POST-BUILD ACTIONS
+    // ==========================================
     post {
+
         always {
+            echo 'CI pipeline execution completed.'
+
+            // Dependency-Check reports
             archiveArtifacts(
                 artifacts: "${APP_DIR}/build/reports/dependency-check/**",
                 allowEmptyArchive: true
             )
 
-            echo 'CI pipeline execution completed.'
+            // Trivy JSON security report
+            archiveArtifacts(
+                artifacts: "${APP_DIR}/trivy-report.json",
+                allowEmptyArchive: true
+            )
+
+            // JaCoCo coverage reports
+            archiveArtifacts(
+                artifacts: "${APP_DIR}/build/reports/jacoco/test/**",
+                allowEmptyArchive: true
+            )
         }
 
         success {
-            echo 'SUCCESS: Build, tests, and security scan completed.'
+            echo 'SUCCESS: Build, tests, dependency analysis, SonarQube, Docker build and Trivy scan completed.'
         }
 
         failure {
-            echo 'FAILURE: Check the failed stage and console output.'
+            echo 'FAILURE: Check the failed stage and Jenkins console output.'
         }
 
         unstable {
