@@ -49,6 +49,9 @@ dependencyCheck {
         validForHours = 24
     }
 
+    connectionTimeout = 30000
+    readTimeout = 120000
+
     formats = ['HTML', 'JSON']
     failBuildOnCVSS = 7.0
 }
