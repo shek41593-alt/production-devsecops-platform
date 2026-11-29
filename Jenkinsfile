@@ -130,7 +130,9 @@ pipeline {
                             echo "Starting OWASP Dependency-Check..."
 
                             ./gradlew dependencyCheckAnalyze \
-                                --no-daemon
+    --no-daemon \
+    --info \
+    --stacktrace
                         '''
                     }
                 }
