@@ -172,33 +172,46 @@ pipeline {
             }
         }
 
-        // ==========================================
+              // ==========================================
         // 8. TRIVY CONTAINER SECURITY SCAN
         // ==========================================
         stage('Trivy Container Security Scan') {
             steps {
                 sh '''
-                    echo "Generating Trivy JSON security report..."
+                    set -e
+
+                    IMAGE="${DOCKER_IMAGE}:${BUILD_NUMBER}"
+                    TRIVY_CACHE="/var/lib/jenkins/.cache/trivy"
+
+                    echo "=========================================="
+                    echo "TRIVY CONTAINER SECURITY SCAN"
+                    echo "Image: ${IMAGE}"
+                    echo "Cache: ${TRIVY_CACHE}"
+                    echo "=========================================="
+
+                    echo "Step 1: Generate complete vulnerability report..."
 
                     trivy image \
+                        --cache-dir "${TRIVY_CACHE}" \
                         --timeout 20m \
                         --scanners vuln \
                         --format json \
-                        --output ${APP_DIR}/trivy-report.json \
-                        ${DOCKER_IMAGE}:${BUILD_NUMBER}
+                        --output "${APP_DIR}/trivy-report.json" \
+                        "${IMAGE}"
 
-                    echo "Trivy report generated."
+                    echo "Full Trivy report generated."
 
-                    echo "Checking for HIGH and CRITICAL vulnerabilities..."
+                    echo "Step 2: Enforce HIGH and CRITICAL vulnerability gate..."
 
                     trivy image \
+                        --cache-dir "${TRIVY_CACHE}" \
                         --timeout 20m \
                         --scanners vuln \
                         --severity HIGH,CRITICAL \
                         --exit-code 1 \
-                        ${DOCKER_IMAGE}:${BUILD_NUMBER}
+                        "${IMAGE}"
 
-                    echo "Trivy security gate passed."
+                    echo "SUCCESS: Trivy security gate passed."
                 '''
             }
         }
