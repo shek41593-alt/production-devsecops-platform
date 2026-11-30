@@ -263,6 +263,75 @@ pipeline {
                 }
             }
         }
+                 // ==========================================
+        // 10. GITOPS REPOSITORY UPDATE
+        // ==========================================
+        stage('GitOps Repository Update') {
+            steps {
+                withCredentials([
+                    string(
+                        credentialsId: 'github-token',
+                        variable: 'GITHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -e
+                        set +x
+
+                        GITOPS_REPO="https://github.com/shek41593-alt/production-devsecops-gitops.git"
+                        GITOPS_DIR="$(mktemp -d)"
+
+                        export GIT_ASKPASS="$GITOPS_DIR/askpass.sh"
+                        export GIT_TERMINAL_PROMPT=0
+
+                        trap 'rm -rf "$GITOPS_DIR"' EXIT
+
+                        cat > "$GIT_ASKPASS" <<'EOF'
+#!/bin/sh
+case "$1" in
+    *Username*) echo "x-access-token" ;;
+    *Password*) echo "$GITHUB_TOKEN" ;;
+    *) exit 1 ;;
+esac
+EOF
+
+                        chmod 700 "$GIT_ASKPASS"
+
+                        echo "Cloning GitOps repository..."
+
+                        git clone --branch main "$GITOPS_REPO" "$GITOPS_DIR/repo"
+
+                        cd "$GITOPS_DIR/repo"
+
+                        git config user.name "Jenkins CI"
+                        git config user.email "jenkins@localhost"
+
+                        MANIFEST="apps/task-api/deployment.yaml"
+
+                        echo "Updating Kubernetes image tag..."
+
+                        sed -i -E \
+                            "s|(image: abhishekkdockerdevops/task-api:).*|\\1${BUILD_NUMBER}|" \
+                            "$MANIFEST"
+
+                        echo "Updated image:"
+                        grep "image:" "$MANIFEST"
+
+                        if git diff --quiet; then
+                            echo "No GitOps changes detected."
+                        else
+                            git add "$MANIFEST"
+
+                            git commit -m "Deploy task-api build ${BUILD_NUMBER}"
+
+                            git push origin main
+
+                            echo "SUCCESS: GitOps repository updated."
+                        fi
+                    '''
+                }
+            }
+        }
 
         // ==========================================
         // 10. ARCHIVE APPLICATION ARTIFACTS
