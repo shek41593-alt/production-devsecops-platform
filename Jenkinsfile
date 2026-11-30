@@ -13,6 +13,7 @@ pipeline {
     environment {
         APP_DIR = 'app/task-api'
         DOCKER_IMAGE = 'abhishekdockerdevops/task-api'
+        TRIVY_CACHE = '/var/lib/jenkins/.cache/trivy'
     }
 
     stages {
@@ -160,6 +161,8 @@ pipeline {
         stage('Docker Image Build') {
             steps {
                 sh '''
+                    set -e
+
                     echo "Building Docker image..."
 
                     docker build \
@@ -178,33 +181,91 @@ pipeline {
         stage('Trivy Container Security Scan') {
             steps {
                 sh '''
-                    echo "Generating Trivy JSON security report..."
+                    set -e
+
+                    IMAGE="${DOCKER_IMAGE}:${BUILD_NUMBER}"
+
+                    echo "=========================================="
+                    echo "TRIVY CONTAINER SECURITY SCAN"
+                    echo "Image: ${IMAGE}"
+                    echo "Cache: ${TRIVY_CACHE}"
+                    echo "=========================================="
+
+                    mkdir -p "${TRIVY_CACHE}"
+
+                    echo "Step 1: Generate complete vulnerability report..."
 
                     trivy image \
+                        --cache-dir "${TRIVY_CACHE}" \
                         --timeout 20m \
                         --scanners vuln \
                         --format json \
-                        --output ${APP_DIR}/trivy-report.json \
-                        ${DOCKER_IMAGE}:${BUILD_NUMBER}
+                        --output "${APP_DIR}/trivy-report.json" \
+                        "${IMAGE}"
 
-                    echo "Trivy report generated."
+                    echo "Trivy JSON report generated."
 
-                    echo "Checking for HIGH and CRITICAL vulnerabilities..."
+                    echo "Step 2: Enforce HIGH and CRITICAL vulnerability gate..."
 
                     trivy image \
+                        --cache-dir "${TRIVY_CACHE}" \
                         --timeout 20m \
                         --scanners vuln \
                         --severity HIGH,CRITICAL \
                         --exit-code 1 \
-                        ${DOCKER_IMAGE}:${BUILD_NUMBER}
+                        "${IMAGE}"
 
-                    echo "Trivy security gate passed."
+                    echo "SUCCESS: Trivy security gate passed."
                 '''
             }
         }
 
         // ==========================================
-        // 9. ARCHIVE APPLICATION ARTIFACTS
+        // 9. DOCKER HUB IMAGE PUBLISH
+        // ==========================================
+        stage('Docker Hub Image Publish') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USERNAME',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -e
+                        set +x
+
+                        IMAGE="${DOCKER_IMAGE}:${BUILD_NUMBER}"
+                        LATEST_IMAGE="${DOCKER_IMAGE}:latest"
+
+                        echo "=========================================="
+                        echo "DOCKER HUB IMAGE PUBLISH"
+                        echo "Repository: ${DOCKER_IMAGE}"
+                        echo "Build tag: ${IMAGE}"
+                        echo "Latest tag: ${LATEST_IMAGE}"
+                        echo "=========================================="
+
+                        echo "$DOCKERHUB_TOKEN" | docker login \
+                            --username "$DOCKERHUB_USERNAME" \
+                            --password-stdin
+
+                        trap 'docker logout || true' EXIT
+
+                        echo "Publishing versioned image..."
+                        docker push "${IMAGE}"
+
+                        echo "Publishing latest image..."
+                        docker push "${LATEST_IMAGE}"
+
+                        echo "SUCCESS: Both images published to Docker Hub."
+                    '''
+                }
+            }
+        }
+
+        // ==========================================
+        // 10. ARCHIVE APPLICATION ARTIFACTS
         // ==========================================
         stage('Archive Build Artifacts') {
             steps {
@@ -249,7 +310,7 @@ pipeline {
         }
 
         success {
-            echo 'SUCCESS: Build, tests, Dependency-Check, SonarQube, Docker build and Trivy scan completed.'
+            echo 'SUCCESS: CI pipeline, security scans and Docker Hub publishing completed.'
         }
 
         failure {
