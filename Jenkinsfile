@@ -172,46 +172,33 @@ pipeline {
             }
         }
 
-              // ==========================================
+        // ==========================================
         // 8. TRIVY CONTAINER SECURITY SCAN
         // ==========================================
         stage('Trivy Container Security Scan') {
             steps {
                 sh '''
-                    set -e
-
-                    IMAGE="${DOCKER_IMAGE}:${BUILD_NUMBER}"
-                    TRIVY_CACHE="/var/lib/jenkins/.cache/trivy"
-
-                    echo "=========================================="
-                    echo "TRIVY CONTAINER SECURITY SCAN"
-                    echo "Image: ${IMAGE}"
-                    echo "Cache: ${TRIVY_CACHE}"
-                    echo "=========================================="
-
-                    echo "Step 1: Generate complete vulnerability report..."
+                    echo "Generating Trivy JSON security report..."
 
                     trivy image \
-                        --cache-dir "${TRIVY_CACHE}" \
                         --timeout 20m \
                         --scanners vuln \
                         --format json \
-                        --output "${APP_DIR}/trivy-report.json" \
-                        "${IMAGE}"
+                        --output ${APP_DIR}/trivy-report.json \
+                        ${DOCKER_IMAGE}:${BUILD_NUMBER}
 
-                    echo "Full Trivy report generated."
+                    echo "Trivy report generated."
 
-                    echo "Step 2: Enforce HIGH and CRITICAL vulnerability gate..."
+                    echo "Checking for HIGH and CRITICAL vulnerabilities..."
 
                     trivy image \
-                        --cache-dir "${TRIVY_CACHE}" \
                         --timeout 20m \
                         --scanners vuln \
                         --severity HIGH,CRITICAL \
                         --exit-code 1 \
-                        "${IMAGE}"
+                        ${DOCKER_IMAGE}:${BUILD_NUMBER}
 
-                    echo "SUCCESS: Trivy security gate passed."
+                    echo "Trivy security gate passed."
                 '''
             }
         }
