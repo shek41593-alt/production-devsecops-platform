@@ -184,6 +184,8 @@ pipeline {
                     set -e
 
                     IMAGE="${DOCKER_IMAGE}:${BUILD_NUMBER}"
+                    REPORT="${APP_DIR}/trivy-report.json"
+                    TRIVY_LOG="${APP_DIR}/trivy-scan.log"
 
                     echo "=========================================="
                     echo "TRIVY CONTAINER SECURITY SCAN"
@@ -193,29 +195,74 @@ pipeline {
 
                     mkdir -p "${TRIVY_CACHE}"
 
-                    echo "Step 1: Generate complete vulnerability report..."
+                    echo "Running one scan and generating the complete JSON report."
+                    echo "A heartbeat message will be printed every 60 seconds."
 
                     trivy image \
                         --cache-dir "${TRIVY_CACHE}" \
-                        --timeout 20m \
+                        --timeout 30m \
                         --scanners vuln \
                         --format json \
-                        --output "${APP_DIR}/trivy-report.json" \
-                        "${IMAGE}"
+                        --output "${REPORT}" \
+                        "${IMAGE}" > "${TRIVY_LOG}" 2>&1 &
+
+                    TRIVY_PID=$!
+
+                    while kill -0 "${TRIVY_PID}" 2>/dev/null; do
+                        echo "Trivy scan is still running..."
+                        sleep 60
+                    done
+
+                    set +e
+                    wait "${TRIVY_PID}"
+                    TRIVY_STATUS=$?
+                    set -e
+
+                    cat "${TRIVY_LOG}"
+
+                    if [ "${TRIVY_STATUS}" -ne 0 ]; then
+                        echo "ERROR: Trivy scan failed with exit code ${TRIVY_STATUS}."
+                        exit "${TRIVY_STATUS}"
+                    fi
+
+                    if [ ! -s "${REPORT}" ]; then
+                        echo "ERROR: Trivy did not generate a JSON report."
+                        exit 1
+                    fi
 
                     echo "Trivy JSON report generated."
+                    echo "Checking the report for HIGH and CRITICAL vulnerabilities..."
 
-                    echo "Step 2: Enforce HIGH and CRITICAL vulnerability gate..."
+                    python3 - "${REPORT}" <<'PYTHON'
+import json
+import sys
 
-                    trivy image \
-                        --cache-dir "${TRIVY_CACHE}" \
-                        --timeout 20m \
-                        --scanners vuln \
-                        --severity HIGH,CRITICAL \
-                        --exit-code 1 \
-                        "${IMAGE}"
+with open(sys.argv[1], encoding="utf-8") as report_file:
+    report = json.load(report_file)
 
-                    echo "SUCCESS: Trivy security gate passed."
+findings = []
+
+for result in report.get("Results") or []:
+    for vulnerability in result.get("Vulnerabilities") or []:
+        severity = (vulnerability.get("Severity") or "").upper()
+        if severity in ("HIGH", "CRITICAL"):
+            findings.append(vulnerability)
+
+print(f"HIGH/CRITICAL vulnerabilities found: {len(findings)}")
+
+for item in findings:
+    print(
+        f"{item.get('Severity')} | "
+        f"{item.get('VulnerabilityID')} | "
+        f"{item.get('PkgName')}"
+    )
+
+if findings:
+    print("FAILURE: HIGH or CRITICAL vulnerabilities detected.")
+    sys.exit(1)
+
+print("SUCCESS: No HIGH or CRITICAL vulnerabilities found.")
+PYTHON
                 '''
             }
         }
@@ -334,7 +381,7 @@ EOF
         }
 
         // ==========================================
-        // 10. ARCHIVE APPLICATION ARTIFACTS
+        // 11. ARCHIVE APPLICATION ARTIFACTS
         // ==========================================
         stage('Archive Build Artifacts') {
             steps {
