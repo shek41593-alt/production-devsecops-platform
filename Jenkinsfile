@@ -193,25 +193,36 @@ pipeline {
                     echo "Cache: ${TRIVY_CACHE}"
                     echo "=========================================="
 
-                    mkdir -p "${TRIVY_CACHE}"
+                    IMAGE="${DOCKER_IMAGE}:${BUILD_NUMBER}"
+REPORT="${APP_DIR}/trivy-report.json"
+TRIVY_LOG="${APP_DIR}/trivy-scan.log"
 
-                    echo "Running one scan and generating the complete JSON report."
-                    echo "A heartbeat message will be printed every 60 seconds."
+echo "=========================================="
+echo "TRIVY CONTAINER SECURITY SCAN"
+echo "Image: ${IMAGE}"
+echo "Cache: ${TRIVY_CACHE}"
+echo "=========================================="
 
-                    trivy image \
-                        --cache-dir "${TRIVY_CACHE}" \
-                        --timeout 30m \
-                        --scanners vuln \
-                        --format json \
-                        --output "${REPORT}" \
-                        "${IMAGE}" > "${TRIVY_LOG}" 2>&1 &
+mkdir -p "${TRIVY_CACHE}"
 
-                    TRIVY_PID=$!
+echo "Running one scan and generating the complete JSON report."
+echo "A heartbeat message will be printed every 60 seconds."
 
-                    while kill -0 "${TRIVY_PID}" 2>/dev/null; do
-                        echo "Trivy scan is still running..."
-                        sleep 60
-                    done
+trivy image \
+    --cache-dir "${TRIVY_CACHE}" \
+    --skip-db-update \
+    --timeout 30m \
+    --scanners vuln \
+    --format json \
+    --output "${REPORT}" \
+    "${IMAGE}" > "${TRIVY_LOG}" 2>&1 &
+
+TRIVY_PID=$!
+
+while kill -0 "${TRIVY_PID}" 2>/dev/null; do
+    echo "Trivy scan is still running..."
+    sleep 60
+done
 
                     set +e
                     wait "${TRIVY_PID}"
